@@ -692,6 +692,10 @@ impl Monitor {
             .collect::<Vec<_>>();
         ports.sort_by_key(|p| std::cmp::Reverse(p.packets));
         ports.truncate(100);
+        let mut detections = self.recent.clone();
+        for detection in &mut detections {
+            detection.ip_info = self.ip_enrichment.lookup(detection.ip);
+        }
         let mut totals = self.persisted_totals.clone();
         totals.add(&self.previous);
         let snap = Snapshot {
@@ -702,7 +706,7 @@ impl Monitor {
             rate,
             sources,
             ports,
-            detections: self.recent.clone(),
+            detections,
             rules: self.rules.clone(),
             automatic: self.automatic,
             blocking: self.blocking,
