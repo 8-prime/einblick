@@ -27,3 +27,38 @@ export function liveCountries(snapshot) {
   groups.set('untracked', {key: 'untracked', label: 'Other / untracked sources', packets: Math.max(0, totals.packets - trackedPackets), bytes: Math.max(0, totals.bytes - trackedBytes)});
   return {rows: [...groups.values()], totals, mappedPackets};
 }
+
+// Groups live sources and recent detections by ISO country code for the origin
+// map. Sources without a country stay out of the map but count toward `unmapped`.
+export function originsByCountry(snapshot) {
+  const countries = new Map();
+  const entry = (code, name) => {
+    if (!countries.has(code)) countries.set(code, {code, name: name || code, packets: 0, bytes: 0, sources: [], signals: []});
+    return countries.get(code);
+  };
+  let unmapped = 0;
+  for (const source of snapshot?.sources || []) {
+    const code = source.ip_info?.country_code;
+    if (!code) { unmapped += source.packets; continue; }
+    const country = entry(code, source.ip_info.country);
+    country.packets += source.packets; country.bytes += source.bytes;
+    country.sources.push(source);
+  }
+  const signals = [...(snapshot?.detections || [])].reverse();
+  for (const signal of signals) {
+    const code = signal.ip_info?.country_code;
+    if (code) entry(code, signal.ip_info.country).signals.push(signal);
+  }
+  for (const country of countries.values()) country.sources.sort((a, b) => b.packets - a.packets);
+  return {countries, signals, unmapped, totals: snapshot?.session_totals || {packets: 0, bytes: 0}};
+}
+
+// Five-step log scale between the quietest and busiest country: traffic is
+// heavy-tailed, so a linear scale would leave all but the top country looking
+// empty. Zero means no traffic at all.
+export function intensityStep(value, min, max, steps = 5) {
+  if (!(value > 0) || !(max > 0)) return 0;
+  const low = Math.log(Math.max(1, Math.min(min, value))), high = Math.log(Math.max(1, max));
+  if (high <= low) return steps;
+  return Math.min(steps, 1 + Math.floor((Math.log(Math.max(1, value)) - low) / (high - low) * steps));
+}

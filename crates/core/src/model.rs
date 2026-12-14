@@ -94,6 +94,8 @@ pub struct Detection {
     pub kind: String,
     pub evidence: String,
     pub eligible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ip_info: Option<IpInfo>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

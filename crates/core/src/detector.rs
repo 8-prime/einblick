@@ -145,6 +145,7 @@ impl Detector {
                         kind: kind.into(),
                         evidence,
                         eligible,
+                        ip_info: None,
                     });
                 }
             }
