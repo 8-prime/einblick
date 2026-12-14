@@ -477,11 +477,31 @@ mod tests {
     fn real_kernel_snat_reply_maps_to_container_with_changed_host_port() {
         use std::{net::UdpSocket, process::Command};
         assert_eq!(unsafe { libc::geteuid() }, 0, "requires root");
-        assert_ne!(
-            std::fs::read_link("/proc/self/ns/net").unwrap(),
-            std::fs::read_link("/proc/1/ns/net").unwrap(),
-            "refusing to change the host network namespace"
-        );
+        // Reading /proc/1/ns/net needs ptrace access to init, which the
+        // reduced capability set (NET_ADMIN only) used by test-kernel.sh lacks.
+        // Compare namespaces when possible; otherwise require a namespace
+        // containing only loopback and the script's own test veth pair.
+        match std::fs::read_link("/proc/1/ns/net") {
+            Ok(host) => assert_ne!(
+                std::fs::read_link("/proc/self/ns/net").unwrap(),
+                host,
+                "refusing to change the host network namespace"
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                let devices = std::fs::read_to_string("/proc/self/net/dev").unwrap();
+                let foreign: Vec<_> = devices
+                    .lines()
+                    .skip(2)
+                    .filter_map(|line| line.split(':').next().map(str::trim))
+                    .filter(|name| !["lo", "eb-test", "eb-peer"].contains(name))
+                    .collect();
+                assert!(
+                    foreign.is_empty(),
+                    "refusing to run outside an isolated network namespace: {foreign:?}"
+                );
+            }
+            Err(error) => panic!("cannot inspect host network namespace: {error}"),
+        }
         let run = |program: &str, args: &[&str]| {
             let output = Command::new(program).args(args).output().unwrap();
             assert!(
